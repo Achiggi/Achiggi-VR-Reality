@@ -1,6 +1,10 @@
 name: Quest APK
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quest-apk.yml'
 permissions:
   contents: read
 jobs:
