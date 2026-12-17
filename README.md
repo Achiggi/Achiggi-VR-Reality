@@ -1,17 +1,26 @@
-# Achiggi Reality
-Mixed Reality room design prototype for Meta Quest 3S. Version 0.1 — source add-on, not an APK or standalone Unity project.
+# Achiggi Reality — Quest 3S
+Mixed reality room design preview (0.2). This repository contains the app source overlay and automated Unity build instructions. No compiled APK has yet been verified.
 
-## Implemented in source
-- Meta MRUK room geometry and world-lock tracking
-- Blue grid revealing already captured room surfaces as the user looks at them
-- Translucent sand, wood and modern wall/floor previews
-- Original passthrough toggle; overlays hidden on tracking loss or app pause
+## APK download
+[GitHub Releases](https://github.com/Achiggi/Achiggi-VR-Reality/releases) — an APK appears here only after a successful build. Preview builds are debug-signed; do not assume future builds can update without uninstalling. A working headset and developer-mode sideloading are required.
 
-## Install for development
-Clone [Meta's MRUK sample](https://github.com/oculus-samples/Unity-MRUtilityKitSample) separately and use its ProjectSettings/ProjectVersion.txt Unity version (Android Build Support, SDK/NDK/OpenJDK). Copy this repository's Assets/AchiggiReality into the sample Assets folder. Open its MRUKBase scene, save a copy as Reality.unity. Disable the sample WorldLockTint and unrelated debug HUDs. Configure MRUK for real device scene data only, world lock on. Keep passthrough and boundary protection enabled. Run the Meta system Space Setup before starting this app. Configure EffectMesh to spawn for the current room, floor/wall/obstacle colliders, door/window cutouts and zero border. Ensure scene permission via Meta Project Setup Tool. Add an empty GameObject and attach RealityController, assign EffectMesh, CenterEyeAnchor and RealitySurface shader in Inspector. Build only Reality.unity for Android ARM64 using the sample XR settings and package com.achiggi.reality.
+## Build from GitHub Actions
+1. Obtain a valid Unity Personal license with a Unity account eligible for that license. Follow [GameCI activation](https://game.ci/docs/github/activation/).
+2. In repository Settings → Secrets and variables → Actions, add UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD as private repository secrets. Never commit or share credentials in chat.
+3. In [Actions](https://github.com/Achiggi/Achiggi-VR-Reality/actions), open Quest APK → Run workflow.
+4. The workflow downloads the official [Meta MRUK sample](https://github.com/oculus-samples/Unity-MRUtilityKitSample), overlays our source, selects the MRUKBase scene, sets Android ARM64, and invokes Unity. The exact upstream commit is recorded with each build. It checks APK ZIP integrity and publishes a prerelease with the APK and SHA-256. A successful build alone does not establish headset compatibility.
 
-## Controls
-A: toggle design after all sampled cells visited. X: cycle designs. B: show original passthrough or resume preview. Y: rebuild room review. The progress measures reviewed cells in known geometry, NOT completeness of sensor capture.
+## Local build
+Clone the Meta MRUK sample, use the Unity version from its ProjectSettings/ProjectVersion.txt with Android SDK/NDK/OpenJDK, copy Assets/AchiggiReality into its Assets folder, then open it in Unity and choose Achiggi → Build Quest APK. Keep the Meta XR loaders, permissions, boundary and passthrough enabled. Meta SDK terms apply to the dependencies.
 
-## Validation / roadmap
-Source not yet compiled or tested on a headset. Test stereo, shaders, scene permissions, real room data, cutouts, tracking recovery, boundary and performance from a clear stationary area first. Stop if tracking shifts. Keep physical obstacles visible. Next: integrate system room capture, robust scan coverage, per-surface selection, persistent room designs, hand tracking, depth occlusion and higher quality PBR assets. No camera data or room data is uploaded. No automatic APK build yet.
+## Controls (preview)
+- Y: launch Meta Space Setup and reload room geometry.
+- Look around to review the captured floor and wall cells. The blue grid disappears in reviewed cells. This is coverage of existing geometry, not a sensor coverage guarantee.
+- A: toggle design mode after 85% review (some cells can be physically inaccessible).
+- Primary index trigger: select a surface with head gaze; aim at empty space for all surfaces.
+- X: cycle sand, wood, cool modern color and marble; selection is saved locally using the room anchor UUID.
+- Primary thumbstick click: restore previously saved designs after room load.
+- B: hide or resume overlays. Tracking loss and app pause hide overlays.
+
+## Limits and safety
+This is uncompiled, untested source. Only translucent procedural previews are implemented. Furniture appearance is tinted on detected mesh geometry; arbitrary shape replacement, high-fidelity photorealism, depth occlusion and hand-only operation are not implemented. Room IDs can change after recapture and stored styles may need to be reapplied. The sample scene may need further configuration for permissions, furniture colliders, scene model choice or device-only mode. Keep physical obstacles visible, keep the boundary active and first test stationary in a clear area. Do not rely on the overlay to navigate. No room geometry is uploaded by our code.
