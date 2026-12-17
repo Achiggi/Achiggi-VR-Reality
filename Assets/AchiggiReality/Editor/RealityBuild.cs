@@ -50,7 +50,7 @@ namespace AchiggiReality.Editor {
    AssetDatabase.SaveAssets();
    // GameCI mounts the build directory under the repository root.
    var args=Environment.GetCommandLineArgs();
-   int pathArg=Array.IndexOf(args,"-customBuildPath");
+   int pathArg=Array.IndexOf(args,"-achiggiOutput");
    string output=pathArg>=0 && pathArg+1<args.Length?args[pathArg+1]:"Build/Android/Achiggi-Reality.apk";
    if(!output.EndsWith(".apk",StringComparison.OrdinalIgnoreCase)) output=Path.Combine(output,"Achiggi-Reality.apk");
    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)));
