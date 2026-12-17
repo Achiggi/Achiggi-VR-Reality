@@ -36,7 +36,7 @@ jobs:
           targetPlatform: Android
           androidExportType: androidPackage
           buildMethod: AchiggiReality.Editor.RealityBuild.Build
-          customParameters: -customBuildPath ../build/Android/Achiggi-Reality.apk
+          customParameters: -achiggiOutput /github/workspace/build/Android/Achiggi-Reality.apk
           allowDirtyBuild: true
       - name: Verify APK exists
         run: |
