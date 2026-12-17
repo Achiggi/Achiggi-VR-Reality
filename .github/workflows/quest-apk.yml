@@ -4,56 +4,77 @@ on:
   push:
     branches: [main]
     paths:
+      - 'godot/**'
       - '.github/workflows/quest-apk.yml'
 permissions:
   contents: read
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Check Unity license
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        run: |
-          if [ -z "$UNITY_LICENSE" ] || [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; then
-            echo "::error::Unity Personal activation secrets missing. See README."
-            exit 1
-          fi
-      - name: Prepare Meta sample project
-        run: |
-          git clone --depth 1 https://github.com/oculus-samples/Unity-MRUtilityKitSample.git UnityProject
-          git -C UnityProject rev-parse HEAD | tee upstream-revision.txt
-          rm -rf UnityProject/.git
-          cp -a Assets/AchiggiReality UnityProject/Assets/
-          cat UnityProject/ProjectSettings/ProjectVersion.txt
-      - uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+      - uses: actions/setup-java@v4
         with:
-          projectPath: UnityProject
-          targetPlatform: Android
-          androidExportType: androidPackage
-          buildMethod: AchiggiReality.Editor.RealityBuild.Build
-          customParameters: -achiggiOutput /github/workspace/build/Android/Achiggi-Reality.apk
-          allowDirtyBuild: true
-      - name: Verify APK exists
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "build-tools;35.0.1" "platforms;android-35" "cmake;3.10.2.4988404" "ndk;28.1.13356709"
+      - name: Install Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.6.1
+          use-dotnet: false
+          include-templates: true
+      - name: Install pinned Meta OpenXR plugin
         run: |
-          test -s build/Android/Achiggi-Reality.apk
-          unzip -tq build/Android/Achiggi-Reality.apk
-          sha256sum build/Android/Achiggi-Reality.apk > build/Android/SHA256.txt
+          curl -fL --retry 3 https://github.com/GodotVR/godot_openxr_vendors/releases/download/5.1.0-stable/godotopenxrvendorsaddon.zip -o /tmp/vendors.zip
+          unzip -q /tmp/vendors.zip -d /tmp/vendors
+          mkdir -p godot/addons
+          cp -a /tmp/vendors/asset/addons/godotopenxrvendors godot/addons/
+          test -f godot/addons/godotopenxrvendors/plugin.gdextension
+      - name: Configure Android SDK and debug signing
+        run: |
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          for SETTINGS in "$HOME/.config/godot/editor_settings-4.tres" "$HOME/.config/godot/editor_settings-4.6.tres"; do
+            cat > "$SETTINGS" <<SETTINGS_EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS_EOF
+          done
+      - name: Import and check project
+        run: |
+          godot --headless --path godot --xr-mode off --editor --import --quit 2>&1 | tee /tmp/import.log
+          if grep -q 'SCRIPT ERROR: Parse Error' /tmp/import.log; then exit 1; fi
+          godot --headless --path godot --xr-mode off --quit-after 3 2>&1 | tee /tmp/smoke.log
+          if grep -q 'SCRIPT ERROR' /tmp/smoke.log; then exit 1; fi
+      - name: Compile signed Android APK
+        run: |
+          mkdir -p dist
+          godot --headless --path godot --xr-mode off --install-android-build-template --export-debug "Quest APK" "$GITHUB_WORKSPACE/dist/Achiggi-Reality.apk" 2>&1 | tee /tmp/export.log
+          test -s dist/Achiggi-Reality.apk
+      - name: Verify APK signature and metadata
+        run: |
+          unzip -tq dist/Achiggi-Reality.apk
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose dist/Achiggi-Reality.apk
+          "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging dist/Achiggi-Reality.apk | tee dist/apk-info.txt
+          grep -q "com.achiggi.reality" dist/apk-info.txt
+          grep -q "arm64-v8a" dist/apk-info.txt
+          (cd dist && sha256sum Achiggi-Reality.apk > SHA256.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Achiggi-Reality-Quest-APK
-          path: |
-            build/Android/Achiggi-Reality.apk
-            build/Android/SHA256.txt
-            upstream-revision.txt
+          name: Achiggi-Reality-APK
+          path: dist/
           if-no-files-found: error
   release:
     needs: android
@@ -63,10 +84,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Achiggi-Reality-Quest-APK
-      - name: Publish preview APK
+          name: Achiggi-Reality-APK
+          path: dist
+      - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          gh release create "preview-${{ github.run_id }}" build/Android/Achiggi-Reality.apk build/Android/SHA256.txt upstream-revision.txt --target "${{ github.sha }}" --title "Achiggi Reality 0.2 preview" --prerelease --notes "Automated development APK; not verified on a physical Quest. Debug signing; only test in a clear area."
+        run: gh release create "v0.3-preview-${{ github.run_id }}" dist/Achiggi-Reality.apk dist/SHA256.txt dist/apk-info.txt --target "${{ github.sha }}" --title "Achiggi Reality 0.3 – Quest APK" --prerelease --notes "Signed development preview for Quest 3/3S. Compiled and signature checked; not headset-tested. Keep obstacles visible. Sideload using SideQuest."
