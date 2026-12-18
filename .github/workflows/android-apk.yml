@@ -23,19 +23,19 @@ jobs:
       - name: Build signed debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Package
-        run: cp app/build/outputs/apk/debug/app-debug.apk Achiggi-VR-v0.1.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk Achiggi-VR-v0.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Achiggi-VR-v0.1
-          path: Achiggi-VR-v0.1.apk
+          name: Achiggi-VR-v0.2
+          path: Achiggi-VR-v0.2.apk
           if-no-files-found: error
       - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=android-v0.1
+          TAG=android-v0.2
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Achiggi-VR-v0.1.apk --clobber
+            gh release upload "$TAG" Achiggi-VR-v0.2.apk --clobber
           else
-            gh release create "$TAG" Achiggi-VR-v0.1.apk --target "$GITHUB_SHA" --title "Achiggi VR v0.1 – Smartphone Edition" --notes "Android 8+. VR home, browser, gallery and head-gaze navigation. No camera or SteamVR required for the interface. Experimental build."
+            gh release create "$TAG" Achiggi-VR-v0.2.apk --target "$GITHUB_SHA" --title "Achiggi VR v0.2 – Smartphone Edition" --notes "Android 8+. Compact system dock, app library, browser, gallery, head roll and three backgrounds. No camera or SteamVR required for the interface. Experimental build."
           fi
