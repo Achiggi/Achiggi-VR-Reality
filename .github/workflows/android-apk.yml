@@ -4,7 +4,7 @@ on:
     branches: [vr-shell-v0.1]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,3 +29,13 @@ jobs:
           name: Achiggi-VR-v0.1
           path: Achiggi-VR-v0.1.apk
           if-no-files-found: error
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=android-v0.1
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Achiggi-VR-v0.1.apk --clobber
+          else
+            gh release create "$TAG" Achiggi-VR-v0.1.apk --target "$GITHUB_SHA" --title "Achiggi VR v0.1 – Smartphone Edition" --notes "Android 8+. VR home, browser, gallery and head-gaze navigation. No camera or SteamVR required for the interface. Experimental build."
+          fi
