@@ -20,6 +20,43 @@ public class MainActivity extends Activity implements SensorEventListener {
   float yaw=0,pitch=0,roll=0,baseYaw=0,basePitch=0,baseRoll=0;
   boolean calibrated=false, tracking=false;
   static final int PICK=43;
+  static final String PHONEVR="viritualisres.phonevr";
+  static final String CLIENT_URL="https://github.com/PhoneVR-Developers/PhoneVR/releases/tag/v1.4.0-beta";
+  static final String SERVER_URL="https://github.com/alvr-org/ALVR/releases/tag/v20.7.1";
+  boolean clientInstalled(){
+    try{return getPackageManager().getLaunchIntentForPackage(PHONEVR)!=null;}
+    catch(Exception e){return false;}
+  }
+  String localIpv4(){
+    try {
+      android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+      android.net.Network n=cm.getActiveNetwork();
+      android.net.LinkProperties lp=n==null?null:cm.getLinkProperties(n);
+      if(lp!=null)for(android.net.LinkAddress la:lp.getLinkAddresses()){
+        java.net.InetAddress a=la.getAddress();
+        if(a instanceof java.net.Inet4Address&&!a.isLoopbackAddress())return a.getHostAddress();
+      }
+    }catch(Exception ignored){}
+    return "Nicht verfügbar";
+  }
+  void openExternal(String url){
+    shell.clearGaze();
+    try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+    catch(ActivityNotFoundException e){Toast.makeText(this,"Kein externer Browser verfügbar",Toast.LENGTH_SHORT).show();}
+  }
+  void openSteamClient(){
+    shell.clearGaze();
+    Intent launch=getPackageManager().getLaunchIntentForPackage(PHONEVR);
+    if(launch==null){openExternal(CLIENT_URL);return;}
+    try{startActivity(launch);}
+    catch(ActivityNotFoundException|SecurityException e){Toast.makeText(this,"PhoneVR konnte nicht gestartet werden",Toast.LENGTH_SHORT).show();}
+  }
+  void showSteamGuide(){
+    shell.clearGaze();
+    new AlertDialog.Builder(this).setTitle("SteamVR · Verbindung")
+      .setMessage("1. PhoneVR v1.4.0-beta (noGvr) auf Android installieren.\n\n2. Auf einem Windows-PC mit VR-tauglicher GPU SteamVR und ALVR v20.7.1 installieren.\n\n3. Beide Geräte in dasselbe WLAN bringen. PhoneVR öffnen und ALVR auswählen. Im ALVR-Dashboard das Smartphone bestätigen; bei Bedarf manuell die Handy-IP hinzufügen.\n\n4. Zuerst SteamVR Home testen. Die Kamera kann verdeckt bleiben; QR-Linsenkalibrierung ggf. vorher durchführen.\n\nEin Cloud-PC kann später den eigenen PC ersetzen, wenn Netzwerk und GPU kompatibel sind. Dieses Menü startet den externen PhoneVR-Client, es bestätigt keine SteamVR-Verbindung.")
+      .setPositiveButton("Schließen",null).setNeutralButton("ALVR Download",(d,w)->openExternal(SERVER_URL)).show();
+  }
   @Override public void onCreate(Bundle b){
     super.onCreate(b);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -137,7 +174,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));p.setTextSize(size);txt(c,s,x-p.measureText(s)/2,y,size,col,bold);
     }
     void clearGaze(){active="";blocked="";current=null;start=0;}
-    void go(int pg){page=pg;clearGaze();}
+    void go(int pg){page=pg;lastStreamCheck=0;clearGaze();}
     void button(Canvas c,boolean register,String id,float x,float y,float w,float h,String label,Runnable action){
       RectF r=new RectF(x,y,x+w,y+h);
       boolean selected=id.equals(active);
@@ -170,6 +207,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         c.drawCircle(-3,-3,10,p);c.drawLine(5,5,15,15,p);
       }else if(kind.equals("battery")){
         c.drawRoundRect(-16,-8,12,8,2,2,p);c.drawLine(16,-3,16,3,p);
+      }else if(kind.equals("headset")){
+        c.drawRoundRect(-17,-9,17,11,6,6,p);c.drawLine(-17,-5,-20,-5,p);c.drawLine(17,-5,20,-5,p);
+        c.drawCircle(-8,0,3.8f,p);c.drawCircle(8,0,3.8f,p);c.drawLine(-3,9,0,5,p);c.drawLine(0,5,3,9,p);
       }else if(kind.equals("mountain")){
         q.moveTo(-16,12);q.lineTo(-6,-5);q.lineTo(1,4);q.lineTo(8,-12);q.lineTo(17,12);q.close();c.drawPath(q,p);
       }
@@ -207,6 +247,9 @@ public class MainActivity extends Activity implements SensorEventListener {
       return bm==null?-1:bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
     }
     int cachedBattery=-1; long lastBattery=0;
+    boolean streamClientReady=false;
+    String streamIp="Nicht verfügbar";
+    long lastStreamCheck=0;
     float[] point(float x,float y){float[] xy={x,y};inverseMatrix.mapPoints(xy);return xy;}
     @Override protected void onDraw(Canvas c){
       super.onDraw(c);long now=SystemClock.uptimeMillis();
@@ -214,6 +257,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       shiftY=Math.max(-280,Math.min(280,pitch*sensitivity));
       tilt=Math.max(-35,Math.min(35,-roll));
       uiMatrix.reset();uiMatrix.setRotate(tilt,500,310);uiMatrix.postTranslate(shiftX,shiftY);uiMatrix.invert(inverseMatrix);
+      if(page==5&&(lastStreamCheck==0||now-lastStreamCheck>2000)){lastStreamCheck=now;streamClientReady=clientInstalled();streamIp=localIpv4();}
       if(now-lastBattery>30000||lastBattery==0){lastBattery=now;cachedBattery=battery();}
       if(page==1&&now-lastWeb>120){
         lastWeb=now;browserCanvas.drawColor(Color.WHITE);web.draw(browserCanvas);
@@ -238,18 +282,19 @@ public class MainActivity extends Activity implements SensorEventListener {
     void drawUI(Canvas c,boolean reg){
       String time=new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date());
       if(page>=0){
-        RectF panel=page==0?new RectF(180,115,820,387):new RectF(128,58,872,455);
+        RectF panel=page==0?new RectF(130,115,870,387):new RectF(128,58,872,455);
         fill(c,panel,24,"#E6293039");
         outline(c,panel,24,"#515A64",1);
-        String heading=page==0?"App-Bibliothek":page==1?"Browser":page==2?"Galerie":page==3?"Einstellungen":"Umgebung";
+        String heading=page==0?"App-Bibliothek":page==1?"Browser":page==2?"Galerie":page==3?"Einstellungen":page==4?"Umgebung":"SteamVR";
         txt(c,heading,panel.left+23,panel.top+38,25,"#F0F2F5",true);
         iconButton(c,reg,"close",panel.right-52,panel.top+10,40,"close","#3D4650",false,()->go(-1));
       }
       if(page==0){
-        appIcon(c,reg,"app_web",245,188,"web","Browser","#2976E5",()->go(1));
-        appIcon(c,reg,"app_gallery",376,188,"photo","Galerie","#A76AE6",()->go(2));
-        appIcon(c,reg,"app_settings",507,188,"settings","Einstellungen","#616D7A",()->go(3));
-        appIcon(c,reg,"app_env",638,188,"mountain","Umgebung","#178B80",()->go(4));
+        appIcon(c,reg,"app_web",158,188,"web","Browser","#2976E5",()->go(1));
+        appIcon(c,reg,"app_gallery",296,188,"photo","Galerie","#A76AE6",()->go(2));
+        appIcon(c,reg,"app_settings",434,188,"settings","Einstellungen","#616D7A",()->go(3));
+        appIcon(c,reg,"app_env",572,188,"mountain","Umgebung","#178B80",()->go(4));
+        appIcon(c,reg,"app_steam",710,188,"headset","SteamVR","#345C89",()->go(5));
       }else if(page==1){
         iconButton(c,reg,"backweb",145,111,46,"back","#3D4650",false,()->{if(web.canGoBack())web.goBack();});
         iconButton(c,reg,"forwardweb",199,111,46,"forward","#3D4650",false,()->{if(web.canGoForward())web.goForward();});
@@ -293,20 +338,36 @@ public class MainActivity extends Activity implements SensorEventListener {
           if(reg)hits.add(new Hit(r,"env"+i,()->environmentMode=mode));
         }
       }
+      if(page==5){
+        fill(c,new RectF(152,118,848,244),17,"#20262E");
+        iconButton(c,reg,"stream_client",168,134,54,"headset","#345C89",false,()->openSteamClient());
+        txt(c,"PhoneVR",240,151,25,"#EFF3F8",true);
+        txt(c,streamClientReady?"Installiert · externer Streaming-Client":"Streaming-Client fehlt",240,179,19,streamClientReady?"#B9E0C8":"#E3C58F",false);
+        txt(c,"ALVR 20.7.1 · PhoneVR 1.4.0-beta",240,212,18,"#B9C4D0",false);
+        button(c,reg,"start_client",152,258,330,55,streamClientReady?"PhoneVR starten":"PhoneVR herunterladen",()->openSteamClient());
+        button(c,reg,"server_guide",496,258,352,55,"PC einrichten",()->showSteamGuide());
+        line(c,152,331,848,331,"#47515C",1);
+        txt(c,"Handy-IP",156,360,20,"#B9C4D0",false);
+        txt(c,streamIp,420,360,21,"#EDF1F5",false);
+        txt(c,"Status",156,397,20,"#B9C4D0",false);
+        txt(c,"SteamVR noch nicht geprüft",420,397,20,"#EDF1F5",false);
+        txt(c,"Cloud später · zuerst Headset-Verbindung testen",156,430,17,"#AEBCCB",false);
+      }
       // Compact independent system dock; no introductory text or branded dashboard.
-      fill(c,new RectF(218,486,782,563),23,"#F02D333D");
-      outline(c,new RectF(218,486,782,563),23,"#535D69",1);
-      fill(c,new RectF(229,497,370,552),15,"#3B444F");
-      txt(c,time,242,521,22,"#F2F4F7",true);
-      icon(c,"battery",253,538,19,"#D4DDE8");
-      txt(c,cachedBattery>=0&&cachedBattery<=100?cachedBattery+"%":"–",268,544,16,"#D4DDE8",false);
-      if(reg)hits.add(new Hit(new RectF(229,497,370,552),"quick",()->go(3)));
-      iconButton(c,reg,"home",382,497,55,"home","#46515D",page==-1,()->go(-1));
-      iconButton(c,reg,"browser",448,497,55,"web","#2976E5",page==1,()->go(1));
-      iconButton(c,reg,"gallery",514,497,55,"photo","#A76AE6",page==2,()->go(2));
-      iconButton(c,reg,"settings",580,497,55,"settings","#616D7A",page==3,()->go(3));
-      iconButton(c,reg,"env",646,497,55,"mountain","#178B80",page==4,()->go(4));
-      iconButton(c,reg,"library",712,497,55,"grid","#46515D",page==0,()->go(page==0?-1:0));
+      fill(c,new RectF(185,486,815,563),23,"#F02D333D");
+      outline(c,new RectF(185,486,815,563),23,"#535D69",1);
+      fill(c,new RectF(196,497,337,552),15,"#3B444F");
+      txt(c,time,209,521,22,"#F2F4F7",true);
+      icon(c,"battery",220,538,19,"#D4DDE8");
+      txt(c,cachedBattery>=0&&cachedBattery<=100?cachedBattery+"%":"–",235,544,16,"#D4DDE8",false);
+      if(reg)hits.add(new Hit(new RectF(196,497,337,552),"quick",()->go(3)));
+      iconButton(c,reg,"home",349,497,55,"home","#46515D",page==-1,()->go(-1));
+      iconButton(c,reg,"browser",415,497,55,"web","#2976E5",page==1,()->go(1));
+      iconButton(c,reg,"gallery",481,497,55,"photo","#A76AE6",page==2,()->go(2));
+      iconButton(c,reg,"settings",547,497,55,"settings","#616D7A",page==3,()->go(3));
+      iconButton(c,reg,"env",613,497,55,"mountain","#178B80",page==4,()->go(4));
+      iconButton(c,reg,"steam",679,497,55,"headset","#345C89",page==5,()->go(5));
+      iconButton(c,reg,"library",745,497,55,"grid","#46515D",page==0,()->go(page==0?-1:0));
     }
     float gazeX(){return point(500,310)[0];}
     float gazeY(){return point(500,310)[1];}
