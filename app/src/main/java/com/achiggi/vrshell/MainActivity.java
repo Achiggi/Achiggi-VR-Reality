@@ -21,6 +21,96 @@ public class MainActivity extends Activity implements SensorEventListener {
   boolean calibrated=false, tracking=false;
   static final int PICK=43;
   static final String PHONEVR="viritualisres.phonevr";
+  static final String TAILSCALE="com.tailscale.ipn";
+  static final String CLOUD_DOC="https://github.com/alvr-org/ALVR/wiki/Headset-and-ALVR-streamer-on-separate-networks";
+  String cloudHost="";
+  volatile String cloudProbe="Nicht getestet";
+  volatile boolean probing=false;
+  String vpnIp(){
+    try{
+      android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+      for(android.net.Network n:cm.getAllNetworks()){
+        android.net.NetworkCapabilities cap=cm.getNetworkCapabilities(n);
+        if(cap==null||!cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))continue;
+        android.net.LinkProperties lp=cm.getLinkProperties(n);
+        if(lp!=null)for(android.net.LinkAddress la:lp.getLinkAddresses()){
+          String ip=la.getAddress().getHostAddress();
+          if(tailIp(ip))return ip;
+        }
+      }
+      // Some Android versions hide VPN networks from getAllNetworks.
+      java.util.Enumeration<java.net.NetworkInterface> en=java.net.NetworkInterface.getNetworkInterfaces();
+      while(en!=null&&en.hasMoreElements()){
+        java.net.NetworkInterface ni=en.nextElement();
+        if(!ni.isUp()||ni.isLoopback())continue;
+        java.util.Enumeration<java.net.InetAddress> addresses=ni.getInetAddresses();
+        while(addresses.hasMoreElements()){
+          String ip=addresses.nextElement().getHostAddress();
+          if(tailIp(ip)&&(ni.getName().startsWith("tun")||ni.getName().startsWith("tailscale")))return ip;
+        }
+      }
+    }catch(Exception ignored){}
+    return "";
+  }
+  boolean tailIp(String ip){
+    if(ip==null)return false;
+    String[] p=ip.split("\\.",-1);
+    if(p.length!=4)return false;
+    try{
+      for(String x:p)if(!x.matches("[0-9]{1,3}")||Integer.parseInt(x)>255)return false;
+      return Integer.parseInt(p[0])==100&&Integer.parseInt(p[1])>=64&&Integer.parseInt(p[1])<=127;
+    }catch(Exception e){return false;}
+  }
+  void launchVpn(){
+    shell.clearGaze();
+    Intent i=getPackageManager().getLaunchIntentForPackage(TAILSCALE);
+    if(i==null){openExternal("https://play.google.com/store/apps/details?id=com.tailscale.ipn");return;}
+    try{startActivity(i);}catch(Exception e){Toast.makeText(this,"Tailscale konnte nicht geöffnet werden",Toast.LENGTH_SHORT).show();}
+  }
+  void copyVpnIp(){
+    String ip=vpnIp();
+    if(ip.isEmpty()){Toast.makeText(this,"Zuerst Tailscale verbinden",Toast.LENGTH_SHORT).show();return;}
+    android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+    cb.setPrimaryClip(ClipData.newPlainText("VPN IP",ip));
+    Toast.makeText(this,"VPN-IP kopiert",Toast.LENGTH_SHORT).show();
+  }
+  void editCloudHost(){
+    shell.clearGaze();
+    EditText input=new EditText(this);input.setSingleLine(true);input.setText(cloudHost);input.setHint("100.x.x.x");
+    input.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+    AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Tailscale-IP des Cloud-PCs").setView(input)
+      .setNegativeButton("Abbrechen",null).setPositiveButton("Speichern",null).create();
+    dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+      String ip=input.getText().toString().trim();
+      if(!tailIp(ip)){input.setError("Tailscale IPv4: 100.64–100.127");return;}
+      if(probing){input.setError("Netztest läuft");return;}
+      cloudHost=ip;cloudProbe="Nicht getestet";getPreferences(MODE_PRIVATE).edit().putString("cloudHost",ip).apply();dlg.dismiss();
+    }));dlg.show();
+  }
+  void probeCloud(){
+    if(probing)return;
+    String host=cloudHost;
+    if(!tailIp(host)){editCloudHost();return;}
+    if(vpnIp().isEmpty()){cloudProbe="VPN-IP fehlt";return;}
+    probing=true;cloudProbe="Netztest läuft …";
+    new Thread(()->{
+      String result="Keine Ping-Antwort";
+      Process proc=null;
+      try{
+        proc=new ProcessBuilder("/system/bin/ping","-c","1","-W","2",host).redirectErrorStream(true).start();
+        if(proc.waitFor(5,java.util.concurrent.TimeUnit.SECONDS)&&proc.exitValue()==0)result="IP erreichbar · kein VR-Test";
+      }catch(Exception e){result="Ping nicht verfügbar";}
+      finally{if(proc!=null)proc.destroy();}
+      final String status=result;
+      runOnUiThread(()->{cloudProbe=status;probing=false;if(shell!=null)shell.invalidate();});
+    },"cloud-ping").start();
+  }
+  void showCloudGuide(){
+    shell.clearGaze();
+    new AlertDialog.Builder(this).setTitle("Cloud Connect einrichten")
+      .setMessage("1. Einen Windows-Cloud-PC mit VR-tauglicher GPU bereitstellen. Auf ihm Steam, SteamVR, VAIL und ALVR 20.7.1 installieren.\n\n2. Tailscale auf Handy und Cloud-PC mit demselben privaten Netzwerk verbinden.\n\n3. Cloud-PC-IP in Achiggi speichern und Netztest starten. Die Handy-VPN-IP kopieren.\n\n4. PhoneVR 1.4.0-beta (noGvr) öffnen, ALVR auswählen. Im ALVR-Dashboard des Cloud-PCs das Handy mit seinem angezeigten Hostnamen und seiner VPN-IP manuell hinzufügen. Nur das eigene Gerät freigeben.\n\n5. SteamVR Home testen. Erst danach VAIL starten. Keine ALVR-Ports öffentlich freigeben. Ein Ping beweist weder einen Stream noch SteamVR-Kompatibilität.")
+      .setPositiveButton("Schließen",null).setNeutralButton("ALVR Anleitung",(d,w)->openExternal(CLOUD_DOC)).show();
+  }
   static final String CLIENT_URL="https://github.com/PhoneVR-Developers/PhoneVR/releases/tag/v1.4.0-beta";
   static final String SERVER_URL="https://github.com/alvr-org/ALVR/releases/tag/v20.7.1";
   boolean clientInstalled(){
@@ -77,6 +167,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     });
     FrameLayout.LayoutParams wp=new FrameLayout.LayoutParams(720,350);
     root.addView(web,wp);
+    cloudHost=getPreferences(MODE_PRIVATE).getString("cloudHost","");
     shell=new Shell(); root.addView(shell,new FrameLayout.LayoutParams(-1,-1));
     setContentView(root);
     web.loadDataWithBaseURL(null,"<html><body style='font:24px sans-serif;padding:32px;color:#182534'><h2>Browser</h2>Adresse oder Suche eingeben.</body></html>","text/html","UTF-8",null);
@@ -157,6 +248,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     final Matrix uiMatrix=new Matrix(), inverseMatrix=new Matrix();
     float tilt=0;
     float sensitivity=10, separation=2;
+    boolean flipYaw=getPreferences(MODE_PRIVATE).getBoolean("flipYaw",true);
+    boolean flipPitch=getPreferences(MODE_PRIVATE).getBoolean("flipPitch",false);
+    void toggleYaw(){flipYaw=!flipYaw;getPreferences(MODE_PRIVATE).edit().putBoolean("flipYaw",flipYaw).apply();recenter();}
+    void togglePitch(){flipPitch=!flipPitch;getPreferences(MODE_PRIVATE).edit().putBoolean("flipPitch",flipPitch).apply();recenter();}
     float shiftX=0,shiftY=0;
     long start=0,lastWeb=0;
     String active="",blocked="",address="Suchen oder Adresse eingeben",status="";
@@ -249,15 +344,18 @@ public class MainActivity extends Activity implements SensorEventListener {
     int cachedBattery=-1; long lastBattery=0;
     boolean streamClientReady=false;
     String streamIp="Nicht verfügbar";
+    String currentVpn="";
     long lastStreamCheck=0;
     float[] point(float x,float y){float[] xy={x,y};inverseMatrix.mapPoints(xy);return xy;}
     @Override protected void onDraw(Canvas c){
       super.onDraw(c);long now=SystemClock.uptimeMillis();
-      shiftX=Math.max(-350,Math.min(350,-yaw*sensitivity));
-      shiftY=Math.max(-280,Math.min(280,pitch*sensitivity));
+      // Invert the horizontal mapping reported reversed on the actual phone.
+      // Keep user-selectable axis overrides for different display/sensor orientations.
+      shiftX=Math.max(-850,Math.min(850,(flipYaw?yaw:-yaw)*sensitivity));
+      shiftY=Math.max(-620,Math.min(620,(flipPitch?-pitch:pitch)*sensitivity));
       tilt=Math.max(-35,Math.min(35,-roll));
       uiMatrix.reset();uiMatrix.setRotate(tilt,500,310);uiMatrix.postTranslate(shiftX,shiftY);uiMatrix.invert(inverseMatrix);
-      if(page==5&&(lastStreamCheck==0||now-lastStreamCheck>2000)){lastStreamCheck=now;streamClientReady=clientInstalled();streamIp=localIpv4();}
+      if((page==5||page==6)&&(lastStreamCheck==0||now-lastStreamCheck>2000)){lastStreamCheck=now;streamClientReady=clientInstalled();streamIp=localIpv4();currentVpn=vpnIp();}
       if(now-lastBattery>30000||lastBattery==0){lastBattery=now;cachedBattery=battery();}
       if(page==1&&now-lastWeb>120){
         lastWeb=now;browserCanvas.drawColor(Color.WHITE);web.draw(browserCanvas);
@@ -269,6 +367,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         float scale=Math.min(ew/1000f,eh/620f);
         c.translate(eye*ew+(ew-1000*scale)/2,(eh-620*scale)/2);
         c.scale(scale,scale);
+        c.clipRect(0,0,1000,620);
         environment(c,shiftX);
         c.save();c.translate(eye==0?separation:-separation,0);c.concat(uiMatrix);
         drawUI(c,eye==0);
@@ -285,7 +384,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         RectF panel=page==0?new RectF(130,115,870,387):new RectF(128,58,872,455);
         fill(c,panel,24,"#E6293039");
         outline(c,panel,24,"#515A64",1);
-        String heading=page==0?"App-Bibliothek":page==1?"Browser":page==2?"Galerie":page==3?"Einstellungen":page==4?"Umgebung":"SteamVR";
+        String heading=page==0?"App-Bibliothek":page==1?"Browser":page==2?"Galerie":page==3?"Einstellungen":page==4?"Umgebung":page==5?"SteamVR":"Cloud Connect";
         txt(c,heading,panel.left+23,panel.top+38,25,"#F0F2F5",true);
         iconButton(c,reg,"close",panel.right-52,panel.top+10,40,"close","#3D4650",false,()->go(-1));
       }
@@ -326,7 +425,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         button(c,reg,"gaze",540,265,230,44,gaze?"Ein":"Aus",()->gaze=!gaze);
         button(c,reg,"reset",155,336,270,49,"Neu zentrieren",()->recenter());
         txt(c,tracking?"3DoF aktiv":"Touch-Modus",545,366,21,"#AEBCCB",false);
-        txt(c,"Lautstärke +: Zentrieren   ·   −: Auswählen",155,418,17,"#AEBCCB",false);
+        button(c,reg,"flip_yaw",155,397,335,43,flipYaw?"Links/Rechts: korrigiert":"Links/Rechts: alternativ",()->toggleYaw());
+        button(c,reg,"flip_pitch",505,397,335,43,flipPitch?"Oben/Unten: invertiert":"Oben/Unten: normal",()->togglePitch());
       }else if(page==4){
         String[] names={"Dunkel","Studio","Raster"};
         String[] colors={"#101216","#2A374A","#24272E"};
@@ -351,7 +451,21 @@ public class MainActivity extends Activity implements SensorEventListener {
         txt(c,streamIp,420,360,21,"#EDF1F5",false);
         txt(c,"Status",156,397,20,"#B9C4D0",false);
         txt(c,"SteamVR noch nicht geprüft",420,397,20,"#EDF1F5",false);
-        txt(c,"Cloud später · zuerst Headset-Verbindung testen",156,430,17,"#AEBCCB",false);
+        button(c,reg,"cloud",152,410,696,35,"Cloud Connect öffnen",()->go(6));
+      }
+      if(page==6){
+        txt(c,"Privates VPN",152,133,22,"#E4E9EF",true);
+        txt(c,currentVpn.isEmpty()?"VPN-IP nicht erkannt":currentVpn,425,133,21,currentVpn.isEmpty()?"#E3C58F":"#B9E0C8",false);
+        button(c,reg,"vpn",152,145,338,44,"Tailscale öffnen",()->launchVpn());
+        button(c,reg,"copy_vpn",502,145,346,44,"Handy-VPN-IP kopieren",()->copyVpnIp());
+        line(c,152,201,848,201,"#47515C",1);
+        txt(c,"Cloud-PC-IP",152,230,20,"#B9C4D0",false);
+        button(c,reg,"host",425,207,423,45,cloudHost.isEmpty()?"IP eingeben":cloudHost,()->editCloudHost());
+        button(c,reg,"probe",152,263,338,47,probing?"Test läuft …":"Netztest",()->probeCloud());
+        button(c,reg,"cloud_help",502,263,346,47,"Einrichtung",()->showCloudGuide());
+        txt(c,cloudProbe,152,337,20,"#E4E9EF",false);
+        button(c,reg,"cloud_start",152,355,696,52,streamClientReady?"PhoneVR starten":"PhoneVR herunterladen",()->openSteamClient());
+        txt(c,"VPN-Test ≠ VR-Verbindung · Cloud-PC separat nötig",152,433,17,"#AEBCCB",false);
       }
       // Compact independent system dock; no introductory text or branded dashboard.
       fill(c,new RectF(185,486,815,563),23,"#F02D333D");
@@ -366,7 +480,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       iconButton(c,reg,"gallery",481,497,55,"photo","#A76AE6",page==2,()->go(2));
       iconButton(c,reg,"settings",547,497,55,"settings","#616D7A",page==3,()->go(3));
       iconButton(c,reg,"env",613,497,55,"mountain","#178B80",page==4,()->go(4));
-      iconButton(c,reg,"steam",679,497,55,"headset","#345C89",page==5,()->go(5));
+      iconButton(c,reg,"steam",679,497,55,"headset","#345C89",page==5||page==6,()->go(5));
       iconButton(c,reg,"library",745,497,55,"grid","#46515D",page==0,()->go(page==0?-1:0));
     }
     float gazeX(){return point(500,310)[0];}
