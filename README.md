@@ -1,19 +1,15 @@
-# Achiggi Reality — Quest 3 / 3S
-## APK herunterladen
-**[Releases](https://github.com/Achiggi/Achiggi-VR-Reality/releases)** — die Datei `Achiggi-Reality.apk` erscheint nach dem erfolgreich abgeschlossenen GitHub-Build. Installation per SideQuest. Kein Unity-Konto nötig.
+# Achiggi VR — Smartphone shell 0.1
 
-Version 0.3: Die neue, lizenzfreie Godot/OpenXR-App liegt in `godot/`. Das ursprüngliche Unity-Projekt bleibt unter `Assets/` erhalten. Der GitHub-Workflow kompiliert eine APK, prüft Signatur und Paketkennung und veröffentlicht sie.
- 
-### Quest-Steuerung
-- Y: Meta Space Setup (neue Raumaufnahme).
-- Umschauen: Rasterfelder bekannter Boden-, Decken- und Wandflächen verschwinden. Der Prozentwert bezeichnet überprüfte Rasterfelder und ist kein garantierter vollständiger Sensorscan.
-- A: Designmodus aktivieren oder zurück zum Raster. Auch bei unzugänglichen oder verdeckten Feldern möglich.
-- Rechter Trigger: auf eine erkannte Fläche zeigen und Sand, Holz, Ocean, Marmor, Wald oder Original wählen.
-- X: alle erkannten Flächen gemeinsam ändern.
-- B: virtuelle Überlagerungen ausblenden bzw. Raster wieder zeigen.
-- Designs werden lokal pro Szenenanker-ID gespeichert; bei neuem Scan können IDs wechseln.
+Native Android prototype for a phone inserted into a passive VR viewer. No camera, no Quest runtime, no SteamVR/cloud streaming yet. Original UI inspired by headset launchers, not copied from HyperMagic.
 
-### Erwartete Grenzen
-Die Materialien sind stilisierte prozedurale, teiltransparente Vorschauen, kein fotorealistischer Echtzeit-Neubau des Raums. Möbel werden nur auf Basis bekannter geometrischer Umrisse eingefärbt; vollständiger Möbeltausch und Hand-only-Steuerung sind noch offen. Keine Garantie auf fehlerfreies Tracking; physische Hindernisse sichtbar lassen, Boundary aktiv lassen, erste Tests im Stand in einem freien Bereich. Die APK benötigt den Meta-OpenXR-Runtime und die Raumdatenberechtigung. Auf anderen Android-Geräten wird keine MR versprochen. Lokale Designs werden nicht hochgeladen.
+- Landscape immersive dual-eye UI, configurable eye separation and gaze sensitivity.
+- Rotation-vector tracking, head-gaze cursor and dwell activation. Volume up re-centres, volume down selects. Touch also works.
+- Home, browser (HTTPS, Android WebView), gallery (Android document picker), settings.
+- For URL entry or choosing gallery files, remove phone from viewer and use Android touch dialog; then put it back and recenter.
+- Browser texture uses software drawing; some websites/video may not render; no desktop or video streaming support.
+- No tracking of physical translation, optical calibration, lens-specific distortion correction or controller tracking.
+- Android 8+. A rotation sensor is recommended; without it use touch. Take breaks if uncomfortable.
 
-Build nutzt Godot 4.6.1 und das MIT-lizenzierte [Godot OpenXR Vendors Plugin 5.1.0](https://github.com/GodotVR/godot_openxr_vendors/releases/tag/5.1.0-stable). Der Code muss auf einer echten Quest getestet werden.
+Build: GitHub Actions on this branch produces a debug-signed APK artifact. Download and unzip the artifact. Alternatively Android SDK 35, JDK 17, Gradle 8.9: gradle :app:assembleDebug.
+
+This is an experimental interface only, not a tested production headset runtime.
